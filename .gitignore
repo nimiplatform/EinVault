@@ -1,5 +1,10 @@
 .svelte-kit/
 build/
+dist/
+dist-web/
+**/.vite/
+*.nimiapp
+.nimi/local/
 node_modules/
 
 # Environment

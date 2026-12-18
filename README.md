@@ -4,6 +4,8 @@
 
 # EinVault
 
+> **Nimi App Adaptation**: Adapted from [davefatkin/EinVault](https://github.com/davefatkin/EinVault) (MIT, baseline commit `734a49f95120266ae12b8e81d2c7aaf207abc70d`) as a local-first `managed-web` + `web` Nimi App reusing upstream pure TypeScript pet-care domain modules (`src/lib/*`) with browser-local persistence and an on-demand Nimi AI Care Assistant (`care` + optional `ocr` slots).
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Version](https://img.shields.io/badge/version-1.18.0-7348f4.svg)](https://github.com/davefatkin/EinVault/releases)
 

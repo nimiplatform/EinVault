@@ -1,0 +1,59 @@
+schema_version: 2
+app_id: io.github.nimiplatform.einvault
+profile: standalone
+manifest_role: submitted-input
+carriers:
+  - managed-web
+  - web
+public_slug: einvault
+routing_mode: spa
+surface_tone: auto
+access_mode: guest-preview
+locales:
+  en:
+    display_name: EinVault
+    summary: Local-first pet health passport for vaccines, medications, weight curves, supplies, reminders, and printable sitter handoff cards with on-demand Nimi AI Care Assistant.
+  zh:
+    display_name: EinVault 宠物健康护照
+    summary: 本地优先的宠物健康与照护记录应用，管理疫苗、用药、体重趋势、用品库存、提醒和可打印寄养照护卡，支持按需调用 Nimi AI 照护助手与病历扫描。
+app_access:
+  - runtime.consume
+ai_slots:
+  - slot_id: care
+    capability_contract: text.generate
+    label: Pet Care Assistant
+    description: Synthesizes printable sitter handoff cards, vet visit prep summaries, and care checklists from your pet's local health records.
+    required: true
+  - slot_id: ocr
+    capability_contract: document.ocr
+    label: Vet Record Scanner
+    description: Optional OCR scanner that extracts text from vaccine certificates and vet invoices into pet health records.
+    required: false
+remote_access:
+  mode: direct
+storage_policy:
+  kind: nimi-mediated-default
+build:
+  output_dir: dist/renderer
+  build_command: pnpm run build
+  test_command: pnpm run test:app
+  targets:
+    desktop-universal:
+      payload_path: dist/renderer
+      runtime_entry: payload/index.html
+      build_command: pnpm run build
+    web:
+      payload_path: dist-web
+      runtime_entry: payload/index.html
+      build_command: pnpm run build:web
+metadata:
+  icon: assets/icon.png
+  author: Nimi Platform (adapted from EinVault by Dave Fatkin)
+  homepage_url: https://github.com/nimiplatform/EinVault
+  support_url: https://github.com/nimiplatform/EinVault/issues
+local_development:
+  electron:
+    renderer_origin: http://127.0.0.1:4433
+  web:
+    command: pnpm run dev:web
+    local_port: 4433
