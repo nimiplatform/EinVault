@@ -4,7 +4,7 @@
 
 # EinVault
 
-> **Nimi App Adaptation**: Adapted from [davefatkin/EinVault](https://github.com/davefatkin/EinVault) (MIT, baseline commit `734a49f95120266ae12b8e81d2c7aaf207abc70d`) as a local-first `managed-web` + `web` Nimi App reusing upstream pure TypeScript pet-care domain modules (`src/lib/*`) with browser-local persistence and an on-demand Nimi AI Care Assistant (`care` + optional `ocr` slots).
+> **Nimi Desktop Adaptation**: Real upstream [davefatkin/EinVault](https://github.com/davefatkin/EinVault) (`v1.18.0`, MIT, baseline commit `734a49f9`) packaged as a local-first `native` Nimi Desktop app running the real SvelteKit + Drizzle ORM + `better-sqlite3` Node server locally on `127.0.0.1` with isolated storage in `userData/einvault-data/`, an on-demand **Pet Care Copilot** (`Alt+E`, `assistant` slot), and cross-app `io.github.nimiplatform.einvault.pets.v1` integration.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Version](https://img.shields.io/badge/version-1.18.0-7348f4.svg)](https://github.com/davefatkin/EinVault/releases)

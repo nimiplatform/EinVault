@@ -1,32 +1,33 @@
-# EinVault — Local-First Pet Health Passport
+# EinVault — Local-First Pet Health & Care Tracker
 
-EinVault keeps your animal companions' vaccines, medications, weight history, supplies, reminders, daily mood logs, and printable sitter handoff cards organized offline on your own device.
+EinVault is a private, local-first desktop app powered by upstream EinVault (`v1.18.0`, SvelteKit + Drizzle ORM + `better-sqlite3`) for tracking your animal companions' health events, vaccinations, medications, weight history, supplies, reminders, daily care logs, journals, documents, and sitter sheets entirely on your own computer.
 
 ## First steps
 
-1. Open EinVault directly — no account or sign-in is required for offline pet tracking.
-2. Explore the pre-seeded sample companions (**Ein**, **Edward**, and **Julia**) or click **Add Pet** in the sidebar to create your own pet's profile.
-3. Log a weight measurement, vaccine, medication dose, or daily activity in one tap, or open **Sitter Sheet & Notes** to print a caretaker handoff card.
-4. Open **AI Care Assistant** whenever you want Nimi AI to draft a printable **Pet Sitter Handoff Card**, a **Vet Visit Prep Summary**, or a **Care & Wellness Checklist** grounded in the active pet's real records.
+1. Launch EinVault — an embedded local EinVault server initializes and migrates your private SQLite database on `127.0.0.1` automatically.
+2. On first launch, create your local EinVault admin account on the setup screen (stored only in your local SQLite database; no external cloud account is created).
+3. Add one or more companions, then record vaccinations, vet visits, medications, doses, weights, reminders, daily activities, notes, and uploaded pet photos or veterinary PDFs.
+4. Click the floating **Pet Care Copilot** button in the bottom-right corner (or press `Alt+E`) whenever you want Nimi AI to summarize health timelines, review upcoming vaccination/medication schedules, or draft vet-visit prep notes from your live local SQLite records.
 
 ## AI features and Nimi setup
 
-- **Pet Care Assistant (`care`, required for AI drafting):** Generates streaming handoff cards, vet visit briefings, and checklists using your configured Nimi text model, with one-click saving into caretaker notes or reminders.
-- **Vet Record Scanner (`ocr`, optional):** Extracts text from uploaded vaccine certificate or vet invoice images (PNG, JPEG, WebP, GIF) if you configure a document OCR model in Nimi Center. Leaving OCR unconfigured never blocks any other feature.
-- Clicking an AI action while disconnected opens Nimi Center so you can connect your Nimi Runtime or select a model.
+- **Pet Care Copilot (`assistant`, required for AI generation):** Opens on demand via the floating button or `Alt+E`. Reads live pets, vaccinations, vet visits, incidents, medications, weights, reminders, and care logs directly from EinVault's SQLite database and streams grounded summaries using your configured Nimi text model.
+- **Cross-App Integration (`io.github.nimiplatform.einvault.pets.v1`):** Exposes read-only live SQLite queries (`pets.list` and `pets.upcoming_care`) to other authorized Nimi apps when granted in Nimi Home.
+- Using EinVault's pet tracking, health records, reminders, and document vault works offline without connecting Nimi AI. Clicking **Generate** while disconnected opens Nimi Center so you can connect your Nimi Runtime or choose a text model.
 
 ## Data and privacy
 
-- All pet profiles, health events, weight logs, medications, supplies, reminders, journal entries, and notes are stored locally in your browser storage (`localStorage`).
-- Use **Export JSON** and **Import JSON** in the sidebar footer to back up or transfer your pet vault at any time.
-- Pet details are sent to your selected Nimi AI model only when you explicitly click **Generate** or scan an image inside the AI Care Assistant.
+- All EinVault data stays locally inside your Nimi-managed Electron `userData` directory under `einvault-data/`:
+  - `einvault-data/einvault.db` (plus SQLite WAL files): companions, local user accounts/sessions, health events, medications, weights, reminders, supplies, notes, journals, and daily logs.
+  - `einvault-data/uploads/` and `einvault-data/documents/`: uploaded pet avatars, journal/note media, and veterinary documents.
+- No telemetry or external cloud sync is enabled by default. Pet records are sent to your selected Nimi AI model only when you explicitly run a prompt inside **Pet Care Copilot**.
 
 ## Limitations and disclaimer
 
-- EinVault is a personal record-keeping and preparation tool and does not provide veterinary diagnosis or medical advice. Always consult a licensed veterinarian for clinical decisions.
-- Browser-local storage is tied to the current app profile on your device; export a JSON backup regularly to keep a portable copy.
+- **Informational only — not veterinary diagnosis or medical advice:** Pet Care Copilot summarizes and organizes your recorded pet data for personal preparation only. It cannot diagnose illness, prescribe treatments, or replace a licensed veterinarian. Always consult a licensed veterinarian for clinical or emergency decisions.
+- Back up your `einvault-data/` directory periodically if you want an off-device copy of your SQLite database and uploaded pet photos/documents.
 
 ## Help and source
 
-- Upstream project: https://github.com/davefatkin/EinVault
+- Upstream project: https://github.com/davefatkin/EinVault (MIT)
 - Nimi adaptation & issue tracker: https://github.com/nimiplatform/EinVault/issues

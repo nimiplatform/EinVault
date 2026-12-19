@@ -1,14 +1,17 @@
-packages:
-  - .
-
-allowBuilds:
-  esbuild: true
-  protobufjs: true
-
-onlyBuiltDependencies:
-  - esbuild
-  - protobufjs
-
 overrides:
   "@nimiplatform/app-shell": "file:../../../nimi/.local/tarballs/nimiplatform-app-shell-0.26.0.tgz"
   "@nimiplatform/app-tools": "file:../../../nimi/.local/tarballs/nimiplatform-app-tools-0.17.0.tgz"
+  "@nimiplatform/kit": "file:../../../nimi/.local/tarballs/nimiplatform-kit-0.26.0.tgz"
+  "@nimiplatform/sdk": "file:../../../nimi/.local/tarballs/nimiplatform-sdk-0.26.0.tgz"
+allowBuilds:
+  better-sqlite3: true
+  electron: true
+  esbuild: true
+  protobufjs: true
+  sharp: true
+onlyBuiltDependencies:
+  - better-sqlite3
+  - electron
+  - esbuild
+  - protobufjs
+  - sharp

@@ -1,23 +1,26 @@
 {
+	"extends": "$app/tsconfig",
 	"compilerOptions": {
-		"target": "ESNext",
-		"module": "ESNext",
-		"moduleResolution": "bundler",
-		"strict": true,
+		"allowJs": true,
+		"checkJs": true,
 		"esModuleInterop": true,
 		"forceConsistentCasingInFileNames": true,
 		"resolveJsonModule": true,
 		"skipLibCheck": true,
-		"allowJs": true,
 		"sourceMap": true,
-		"noEmit": true,
-		"lib": ["ESNext", "DOM", "DOM.Iterable"],
-		"types": ["node", "vite/client"],
-		"paths": {
-			"#lib/*": ["./src/lib/*"],
-			"$app/env": ["./src/nimi/shims/app-env.ts"]
-		}
+		"strict": true,
+		"moduleResolution": "bundler",
+		"module": "ESNext",
+		"target": "ESNext"
 	},
-	"include": ["src/nimi/**/*", "vite.config.ts"],
-	"exclude": ["src/lib/server/**/*", "src/routes/**/*", "dist", "dist-web", "node_modules"]
+	"include": [
+		".svelte-kit/types/**/$types.d.ts",
+		"src",
+		"tests",
+		"vite.config.ts",
+		"drizzle.config.ts",
+		"playwright.config.ts",
+		"serve.js",
+		"serve-helpers.js"
+	]
 }

@@ -1,11 +1,11 @@
 .svelte-kit/
 build/
 dist/
-dist-web/
-**/.vite/
-*.nimiapp
-.nimi/local/
+dist-electron/
+dist-electron-package/
 node_modules/
+.vite/
+.nimi/local/
 
 # Environment
 .env
