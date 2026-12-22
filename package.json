@@ -1,6 +1,6 @@
 {
   "name": "einvault",
-  "version": "1.18.0",
+  "version": "1.18.1",
   "description": "Local-first pet health and care tracker powered by upstream EinVault (SvelteKit, Drizzle ORM, and better-sqlite3) packaged as a native Nimi Desktop app with an on-demand Pet Care Copilot and cross-app pet health integration.",
   "license": "MIT",
   "author": "Dave Fatkin and EinVault contributors; Nimi adaptation contributors",
@@ -73,8 +73,8 @@
     "sharp": "^0.35.1",
     "tailwind-merge": "^3.5.0",
     "zod": "^4.4.3",
-    "@nimiplatform/sdk": "^0.27.0",
-    "@nimiplatform/app-shell": "^0.27.0",
+    "@nimiplatform/sdk": "^0.27.1",
+    "@nimiplatform/app-shell": "^0.28.0",
     "@nimiplatform/kit": "^0.27.0"
   },
   "devDependencies": {
@@ -114,7 +114,7 @@
     "vite": "^8.4.2",
     "vitest": "^5.0.0",
     "yaml": "^2.9.1",
-    "@nimiplatform/app-tools": "^0.18.0",
+    "@nimiplatform/app-tools": "^0.18.1",
     "@nimiplatform/nimi-coding": "^0.7.1"
   },
   "overrides": {
