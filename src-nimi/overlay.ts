@@ -1,4 +1,7 @@
+import type { NimiShellElement } from '@nimiplatform/app-shell';
 import { initNimiShellForEinVault } from './shell-bootstrap.js';
+import { bindNimiShellLifecycle } from './shell-lifecycle.js';
+import { createCopilotDrawerController } from './copilot-session.js';
 import {
   fetchLivePetSnapshot,
   runPetCareCopilotStream,
@@ -27,7 +30,7 @@ function createElement<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
-function mountPetCareCopilotDrawer(): void {
+function mountPetCareCopilotDrawer(shell: NimiShellElement | null): void {
   if (document.getElementById('ev-nimi-copilot-root')) {
     return;
   }
@@ -56,7 +59,7 @@ function mountPetCareCopilotDrawer(): void {
   const subtitle = createElement(
     'p',
     'ev-nimi-subtitle',
-    'Grounded in live pets, vaccinations, medications, weights, reminders, and care logs from your local EinVault SQLite database.',
+    'Read-only summaries grounded in your signed-in EinVault SQLite records (pets, vaccinations, medications, weights, reminders, and care logs).',
   );
   titleWrap.append(title, subtitle);
 
@@ -83,19 +86,23 @@ function mountPetCareCopilotDrawer(): void {
   const presetPrompts = [
     {
       label: 'Health timeline summary',
-      prompt: 'Summarize the health timeline for my selected pet(s), including vaccinations, vet visits, weight trend, incidents, and recent daily care logs.',
+      prompt:
+        'Summarize the health timeline for my selected pet(s), including vaccinations, vet visits, weight trend, incidents, and recent daily care logs.',
     },
     {
       label: 'Vaccines & med schedule',
-      prompt: 'Review all active medications, recent doses, and upcoming or overdue vaccination and care reminders in chronological order.',
+      prompt:
+        'Review all active medications, recent doses, and upcoming or overdue vaccination and care reminders in chronological order.',
     },
     {
       label: 'Vet visit prep notes',
-      prompt: 'Prepare a concise vet-visit briefing covering weight history, recent vaccinations, active medications, recent journal moods/logs, and practical questions to ask our veterinarian.',
+      prompt:
+        'Prepare a concise vet-visit briefing covering weight history, recent vaccinations, active medications, recent journal moods/logs, and practical questions to ask our veterinarian.',
     },
     {
       label: 'Sitter handoff brief',
-      prompt: 'Draft a clear pet sitter handoff checklist with feeding schedule, walk/activity routine, active medications, upcoming reminders, and vet/emergency contacts.',
+      prompt:
+        'Draft a clear pet sitter handoff checklist with feeding schedule, walk/activity routine, active medications, upcoming reminders, and vet/emergency contacts.',
     },
   ];
 
@@ -105,11 +112,14 @@ function mountPetCareCopilotDrawer(): void {
     'Ask for a health timeline summary, vaccination/medication reminder review, or vet-visit prep notes...';
   promptInput.setAttribute('aria-label', 'Pet Care Copilot prompt');
 
+  const controller = createCopilotDrawerController();
+
   for (const preset of presetPrompts) {
     const chip = createElement('button', 'ev-nimi-chip', preset.label);
     chip.type = 'button';
     chip.addEventListener('click', () => {
       promptInput.value = preset.prompt;
+      controller.setPrompt(preset.prompt);
       promptInput.focus();
     });
     presetsRow.append(chip);
@@ -128,7 +138,7 @@ function mountPetCareCopilotDrawer(): void {
   const disclaimer = createElement(
     'p',
     'ev-nimi-disclaimer',
-    'Informational only — not veterinary diagnosis or medical advice. Always consult a licensed veterinarian for clinical decisions or urgent pet health concerns.',
+    'Informational preview only — not veterinary diagnosis or medical advice, and AI output is never automatically saved to EinVault care records. Always review and enter confirmed records directly in EinVault, and consult a licensed veterinarian for clinical decisions.',
   );
 
   const noticeBox = createElement('div', 'ev-nimi-notice');
@@ -143,14 +153,13 @@ function mountPetCareCopilotDrawer(): void {
   root.append(fab, backdrop);
   document.body.appendChild(root);
 
-  let latestSnapshot: EinVaultLiveSnapshot | null = null;
   let activeAbort: AbortController | null = null;
 
-  const syncThemeClass = () => {
+  const syncThemeClass = (): void => {
     panel.classList.toggle('ev-nimi-dark', isEinVaultDarkTheme());
   };
 
-  const setNotice = (message: string | null, isError = false) => {
+  const setNotice = (message: string | null, isError = false): void => {
     if (!message) {
       noticeBox.hidden = true;
       noticeBox.textContent = '';
@@ -162,19 +171,66 @@ function mountPetCareCopilotDrawer(): void {
     noticeBox.classList.toggle('ev-nimi-notice-error', isError);
   };
 
-  const renderSummary = (snapshot: EinVaultLiveSnapshot) => {
+  const syncDomFromControllerState = (): void => {
+    const state = controller.getState();
+    if (promptInput.value !== state.prompt) {
+      promptInput.value = state.prompt;
+    }
+    if (state.outputText) {
+      outputBox.hidden = false;
+      outputBox.textContent = state.outputText;
+    } else if (!activeAbort) {
+      outputBox.hidden = true;
+      outputBox.textContent = '';
+    }
+    runBtn.disabled = !state.authenticated || activeAbort !== null;
+  };
+
+  const abortActiveRun = (): void => {
+    if (activeAbort) {
+      const current = activeAbort;
+      activeAbort = null;
+      current.abort();
+    }
+    cancelBtn.hidden = true;
+  };
+
+  const renderSummary = (snapshot: EinVaultLiveSnapshot): void => {
     summaryBox.replaceChildren();
+    petSelect.replaceChildren();
+
+    if (!snapshot.authenticated) {
+      const signedOutOpt = createElement('option', undefined, 'Sign in to EinVault');
+      signedOutOpt.value = '';
+      petSelect.append(signedOutOpt);
+      petSelect.disabled = true;
+
+      summaryBox.append(
+        createElement(
+          'div',
+          'ev-nimi-summary-empty',
+          snapshot.initialized
+            ? 'Sign in to your local EinVault account to view and summarize pet records.'
+            : 'Complete EinVault first-time setup and sign in to view and summarize local SQLite pet records.',
+        ),
+      );
+      syncDomFromControllerState();
+      return;
+    }
+
+    petSelect.disabled = false;
     const activeMeds = snapshot.medications.filter((m) => m.isActive).length;
     const overdueCount = snapshot.reminders.filter((r) => r.isOverdue).length;
+    const viewerLabel = snapshot.viewer
+      ? `${snapshot.viewer.displayName} (${snapshot.viewer.role}) · `
+      : '';
     const head = createElement(
       'div',
       'ev-nimi-summary-head',
-      `Live SQLite Vault: ${snapshot.activePetCount} active pet(s) · ${snapshot.healthEvents.length} health event(s) · ${activeMeds} active med(s) · ${snapshot.reminders.length} open reminder(s)${overdueCount > 0 ? ` (${overdueCount} overdue)` : ''}`,
+      `${viewerLabel}Live SQLite Vault: ${snapshot.activePetCount} active pet(s) · ${snapshot.healthEvents.length} health event(s) · ${activeMeds} active med(s) · ${snapshot.reminders.length} open reminder(s)${overdueCount > 0 ? ` (${overdueCount} overdue)` : ''}`,
     );
     summaryBox.append(head);
 
-    const prevSelected = petSelect.value;
-    petSelect.replaceChildren();
     const allOption = createElement('option', undefined, `All active pets (${snapshot.activePetCount})`);
     allOption.value = '';
     petSelect.append(allOption);
@@ -185,9 +241,9 @@ function mountPetCareCopilotDrawer(): void {
       opt.value = pet.id;
       petSelect.append(opt);
     }
-    if (prevSelected && activePets.some((p) => p.id === prevSelected)) {
-      petSelect.value = prevSelected;
-    }
+
+    const state = controller.getState();
+    petSelect.value = state.selectedPetId;
 
     if (activePets.length > 0) {
       const tags = createElement('div', 'ev-nimi-summary-tags');
@@ -207,26 +263,79 @@ function mountPetCareCopilotDrawer(): void {
         createElement(
           'div',
           'ev-nimi-summary-empty',
-          snapshot.initialized
-            ? 'Add a companion in EinVault to summarize live health timelines, vaccines, medications, and vet prep notes.'
-            : 'Complete EinVault first-time setup and add a companion to start tracking local SQLite pet records.',
+          snapshot.viewer?.role === 'caretaker'
+            ? 'No active companions are assigned to this caretaker account yet.'
+            : 'Add a companion in EinVault to summarize live health timelines, vaccines, medications, and vet prep notes.',
         ),
       );
     }
+    syncDomFromControllerState();
   };
 
-  const loadSnapshot = async () => {
+  const loadSnapshot = async (): Promise<EinVaultLiveSnapshot | null> => {
     summaryBox.textContent = 'Reading live pet records from EinVault SQLite...';
     try {
-      latestSnapshot = await fetchLivePetSnapshot();
-      renderSummary(latestSnapshot);
+      const snapshot = await fetchLivePetSnapshot();
+      const applied = controller.applySnapshot(snapshot, window.location.pathname);
+      if (applied.abortedRun) {
+        abortActiveRun();
+      }
+      if (applied.accountChanged) {
+        setNotice(null);
+      }
+      renderSummary(snapshot);
+      return snapshot;
     } catch (error) {
       summaryBox.textContent =
         error instanceof Error ? error.message : 'Unable to read live EinVault SQLite database.';
+      return null;
     }
   };
 
-  const openModal = () => {
+  if (shell) {
+    bindNimiShellLifecycle(shell, {
+      onTransition: (transition) => {
+        const applied = controller.applyShellLifecycleAction(transition.action);
+        if (applied.abortedRun) {
+          abortActiveRun();
+        }
+        if (applied.clearedPrivateState) {
+          outputBox.hidden = true;
+          outputBox.textContent = '';
+          promptInput.value = '';
+          if (!backdrop.hidden && transition.state.revocationLatched) {
+            setNotice(
+              'Nimi session access was revoked or paused. Unsaved AI preview output was cleared; your local EinVault SQLite records stay untouched.',
+            );
+          }
+        } else if (applied.abortedRun && !backdrop.hidden) {
+          setNotice(
+            'Nimi connection interrupted. Your prompt draft is preserved; reconnect in Nimi Center to retry.',
+          );
+        }
+        syncDomFromControllerState();
+      },
+    });
+  }
+
+  promptInput.addEventListener('input', () => {
+    controller.setPrompt(promptInput.value);
+  });
+
+  petSelect.addEventListener('change', () => {
+    const result = controller.selectPet(petSelect.value);
+    if (result.abortedRun) {
+      abortActiveRun();
+    }
+    if (result.changed) {
+      setNotice(null);
+      outputBox.hidden = true;
+      outputBox.textContent = '';
+    }
+    syncDomFromControllerState();
+  });
+
+  const openModal = (): void => {
     syncThemeClass();
     backdrop.hidden = false;
     setNotice(null);
@@ -234,10 +343,10 @@ function mountPetCareCopilotDrawer(): void {
     promptInput.focus();
   };
 
-  const closeModal = () => {
-    activeAbort?.abort();
-    activeAbort = null;
+  const closeModal = (): void => {
+    abortActiveRun();
     backdrop.hidden = true;
+    syncDomFromControllerState();
   };
 
   fab.addEventListener('click', openModal);
@@ -262,56 +371,83 @@ function mountPetCareCopilotDrawer(): void {
   });
 
   cancelBtn.addEventListener('click', () => {
-    activeAbort?.abort();
+    abortActiveRun();
+    syncDomFromControllerState();
   });
 
   runBtn.addEventListener('click', async () => {
     if (activeAbort) return;
     setNotice(null);
-    if (!latestSnapshot) {
-      await loadSnapshot();
-    }
-    if (!latestSnapshot) {
+    const snapshot = await loadSnapshot();
+    if (!snapshot) {
       setNotice('Could not read live EinVault SQLite records.', true);
       return;
     }
+    if (!snapshot.authenticated) {
+      setNotice('Sign in to EinVault before generating a Pet Care Copilot summary.', true);
+      return;
+    }
 
-    const controller = new AbortController();
-    activeAbort = controller;
+    controller.setPrompt(promptInput.value);
+    const runToken = controller.beginRun(snapshot);
+    if (!runToken) {
+      setNotice('Selected pet is not available in the active EinVault account scope.', true);
+      return;
+    }
+
+    const abortController = new AbortController();
+    activeAbort = abortController;
     runBtn.disabled = true;
     cancelBtn.hidden = false;
     outputBox.hidden = false;
-    outputBox.textContent = 'Drafting pet care summary via Nimi Runtime...';
+    outputBox.textContent = 'Drafting read-only pet care preview via Nimi Runtime...';
 
     try {
       const result = await runPetCareCopilotStream({
-        prompt: promptInput.value,
-        snapshot: latestSnapshot,
-        selectedPetId: petSelect.value || undefined,
-        signal: controller.signal,
+        prompt: controller.getState().prompt,
+        snapshot,
+        selectedPetId: runToken.petId || undefined,
+        signal: abortController.signal,
         onDelta: (text) => {
-          outputBox.textContent = text;
+          if (controller.acceptDelta(runToken, text)) {
+            outputBox.hidden = false;
+            outputBox.textContent = text;
+          }
         },
       });
 
       if (result.status === 'completed') {
-        outputBox.textContent = result.text;
+        if (controller.completeRun(runToken, result.text)) {
+          outputBox.hidden = false;
+          outputBox.textContent = result.text;
+        }
       } else if (result.status === 'connection-required') {
+        controller.endRun(runToken);
         outputBox.hidden = true;
+        outputBox.textContent = '';
         setNotice(
           'Connect to Nimi Center and configure the Pet Care Copilot model slot to generate summaries. Your local EinVault SQLite data stays untouched.',
         );
       } else if (result.status === 'canceled') {
-        setNotice('Generation stopped.');
+        controller.endRun(runToken);
+        if (!controller.getState().outputText) {
+          outputBox.hidden = true;
+          outputBox.textContent = '';
+        }
+        setNotice('Generation stopped. No EinVault care records were modified.');
       } else {
+        controller.endRun(runToken);
         setNotice(result.message, true);
       }
     } catch (error) {
+      controller.endRun(runToken);
       setNotice(error instanceof Error ? error.message : 'Pet Care Copilot failed.', true);
     } finally {
-      activeAbort = null;
-      runBtn.disabled = false;
+      if (activeAbort === abortController) {
+        activeAbort = null;
+      }
       cancelBtn.hidden = true;
+      syncDomFromControllerState();
     }
   });
 }
@@ -320,8 +456,8 @@ function boot(): void {
   if (isEmbeddedFrame()) {
     return;
   }
-  initNimiShellForEinVault();
-  mountPetCareCopilotDrawer();
+  const shell = initNimiShellForEinVault();
+  mountPetCareCopilotDrawer(shell);
 }
 
 if (document.readyState === 'loading') {

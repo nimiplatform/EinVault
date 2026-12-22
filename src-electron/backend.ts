@@ -70,10 +70,12 @@ export function resolveEinVaultRuntimeRoot(appRoot: string, packaged: boolean): 
   return appRoot;
 }
 
-export function resolveFallbackNodeExecutable(): string | null {
-  const envBin = process.env.EINVAULT_NODE_BIN?.trim();
-  if (envBin && existsSync(envBin)) {
-    return envBin;
+export function resolveFallbackNodeExecutable(packaged = false): string | null {
+  if (!packaged) {
+    const envBin = process.env.EINVAULT_NODE_BIN?.trim();
+    if (envBin && existsSync(envBin)) {
+      return envBin;
+    }
   }
   const exeName = process.platform === 'win32' ? 'node.exe' : 'node';
   const pathEnv = process.env.PATH || process.env.Path || '';
@@ -267,8 +269,10 @@ export class EinVaultBackend {
     const baseUrl = `http://${host}`;
     const origin = this.options.rendererOrigin?.trim() || baseUrl;
 
-    const useRunAsNode = !this.options.nodeExecutable && Boolean(process.versions.electron);
-    const nodeExec = this.options.nodeExecutable || process.execPath;
+    const packaged = Boolean(this.options.packaged);
+    const nodeOverride = packaged ? undefined : this.options.nodeExecutable;
+    const useRunAsNode = !nodeOverride && Boolean(process.versions.electron);
+    const nodeExec = nodeOverride || process.execPath;
 
     const childEnv: Record<string, string | undefined> = {
       ...process.env,

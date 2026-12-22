@@ -3,8 +3,10 @@ import { existsSync, statSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { app, BrowserWindow, ipcMain, Menu, net, protocol, session, shell, webContents } from 'electron';
 import { configureNimiElectronAppHostProfile } from '@nimiplatform/kit/shell/electron/host-profile';
+import type { NimiElectronAppBusinessServices } from '@nimiplatform/kit/shell/electron/main';
 import { EinVaultBackend, isEinVaultApiPath } from './backend.js';
 import { EinVaultPetsCompanion } from './pets-companion.js';
+import { EinVaultElectronSessionLifecycle } from './session-lifecycle.js';
 
 declare const __NIMI_ELECTRON_PRODUCTION__: boolean;
 
@@ -50,10 +52,14 @@ const rendererUrl = developmentRendererUrl || productionRendererUrl;
 const allowedRendererUrls = [rendererUrl];
 
 let resettingRenderer = false;
-let quitting = false;
 let shutdownCompleted = false;
-let backend: EinVaultBackend | undefined;
-let companion: EinVaultPetsCompanion | undefined;
+let sessionLifecycle:
+  | EinVaultElectronSessionLifecycle<
+      NimiElectronAppBusinessServices,
+      EinVaultBackend,
+      EinVaultPetsCompanion
+    >
+  | undefined;
 
 app.setName('EinVault');
 if (process.platform === 'win32') {
@@ -197,23 +203,59 @@ void app.whenReady().then(async () => {
 
   const renderer = new URL(rendererUrl);
 
-  backend = new EinVaultBackend({
-    appRoot,
-    userDataDir: app.getPath('userData'),
-    packaged: IS_PRODUCTION_BUNDLE,
-    rendererOrigin: renderer.origin,
-    injectNimiOverlay: true,
-  });
-  void backend.waitForReady().then(
-    (state) => {
-      process.stdout.write(
-        `[einvault-backend] Ready on ${state.baseUrl} (ORIGIN=${state.origin}, DB=${state.dbPath})\n`,
+  const lifecycle = new EinVaultElectronSessionLifecycle<
+    NimiElectronAppBusinessServices,
+    EinVaultBackend,
+    EinVaultPetsCompanion
+  >({
+    createBackend: () =>
+      new EinVaultBackend({
+        appRoot,
+        userDataDir: app.getPath('userData'),
+        packaged: IS_PRODUCTION_BUNDLE,
+        rendererOrigin: renderer.origin,
+        injectNimiOverlay: true,
+      }),
+    createCompanion: (services, activeBackend) =>
+      new EinVaultPetsCompanion(services.integration, activeBackend),
+    destroyAllWindows: () => {
+      const windows = BrowserWindow.getAllWindows();
+      for (const win of windows) {
+        win.destroy();
+      }
+      return windows.length;
+    },
+    clearRendererSessionData: async () => {
+      await session.defaultSession.clearStorageData({
+        origin: renderer.origin,
+        storages: ['cookies', 'localstorage', 'cachestorage'],
+      });
+    },
+    createMainWindow: async () => {
+      await createMainWindow();
+    },
+    setResettingRenderer: (active) => {
+      resettingRenderer = active;
+    },
+    onBackendReady: (activeBackend) => {
+      void activeBackend.waitForReady().then(
+        (state) => {
+          process.stdout.write(
+            `[einvault-backend] Ready on ${state.baseUrl} (ORIGIN=${state.origin}, DB=${state.dbPath})\n`,
+          );
+        },
+        (error: unknown) => {
+          process.stderr.write(`[einvault-backend] ${error instanceof Error ? error.message : String(error)}\n`);
+        },
       );
     },
-    (error: unknown) => {
-      process.stderr.write(`[einvault-backend] ${error instanceof Error ? error.message : String(error)}\n`);
+    logError: (scope, error) => {
+      process.stderr.write(`[${scope}] ${error instanceof Error ? error.message : String(error)}\n`);
     },
-  );
+  });
+  sessionLifecycle = lifecycle;
+
+  const initialBackend = await lifecycle.ensureBackend();
 
   registerNimiElectronAppBridge({
     chromeHost,
@@ -222,22 +264,10 @@ void app.whenReady().then(async () => {
     assetMediaPlatform: { protocol, webRequest: session.defaultSession.webRequest, webContents },
     ipcMain,
     onSessionReady: (services) => {
-      companion?.stop();
-      if (!backend) {
-        return;
-      }
-      const nextCompanion = new EinVaultPetsCompanion(services.integration, backend);
-      companion = nextCompanion;
-      void nextCompanion.serve().catch((error: unknown) => {
-        process.stderr.write(
-          `[einvault-pets-companion] ${error instanceof Error ? error.message : 'Unavailable'}\n`,
-        );
-      });
+      void lifecycle.onSessionReady(services);
     },
     onSessionInvalidated: () => {
-      companion?.stop();
-      companion = undefined;
-      resetAccountScopedRenderer();
+      void lifecycle.onSessionInvalidated();
     },
   });
 
@@ -252,21 +282,42 @@ void app.whenReady().then(async () => {
     const origin = request.headers.get('origin');
     const isCrossSite = (origin && origin !== renderer.origin)
       || request.headers.get('sec-fetch-site') === 'cross-site';
+    const activeBackend = lifecycle.getBackend();
 
-    // Internal same-origin live SQLite snapshot endpoint for the on-demand Pet Care Copilot drawer
+    // Internal same-origin live SQLite snapshot endpoint for the on-demand Pet Care Copilot drawer.
+    // Strictly scoped to the authenticated EinVault user session and companion assignments.
     if (url.pathname === '/_nimi/api/pets/snapshot') {
       if (isCrossSite || request.method !== 'GET') {
         return new Response(null, { status: request.method !== 'GET' ? 405 : 403 });
       }
-      if (!backend) {
+      if (!activeBackend) {
         return Response.json(
           { error: 'EinVault local SvelteKit + SQLite service is not running.' },
           { status: 503 },
         );
       }
       try {
-        await backend.waitForReady();
-        const snapshot = backend.getPetsStore().getLiveSnapshot();
+        await activeBackend.waitForReady();
+        const cookieHeader = await buildProtocolCookieHeader(request.url, request.headers.get('cookie'));
+        const snapshot = activeBackend.getPetsStore().getLiveSnapshotForSession(cookieHeader);
+        if (!snapshot.authenticated) {
+          return Response.json(
+            {
+              error: snapshot.initialized
+                ? 'Sign in to EinVault to access pet records.'
+                : 'Complete EinVault setup and sign in to access pet records.',
+              authenticated: false,
+              initialized: snapshot.initialized,
+            },
+            {
+              status: 401,
+              headers: {
+                'Cache-Control': 'no-store',
+                'X-Content-Type-Options': 'nosniff',
+              },
+            },
+          );
+        }
         return Response.json(snapshot, {
           status: 200,
           headers: {
@@ -298,7 +349,7 @@ void app.whenReady().then(async () => {
       return new Response(null, { status: 403 });
     }
 
-    if (!backend) {
+    if (!activeBackend) {
       return Response.json(
         { error: 'EinVault local SvelteKit + SQLite service is not running.' },
         { status: 503 },
@@ -307,7 +358,7 @@ void app.whenReady().then(async () => {
 
     try {
       const cookieHeader = await buildProtocolCookieHeader(request.url, request.headers.get('cookie'));
-      const response = await backend.proxyRequest(
+      const response = await activeBackend.proxyRequest(
         url.pathname,
         url.search,
         request,
@@ -325,11 +376,15 @@ void app.whenReady().then(async () => {
     }
   });
 
-  await backend.waitForReady();
-  await createMainWindow();
+  if (initialBackend) {
+    await initialBackend.waitForReady();
+  }
+  if (!lifecycle.isQuitting() && BrowserWindow.getAllWindows().length === 0) {
+    await createMainWindow();
+  }
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      void createMainWindow();
+    if (!lifecycle.isQuitting() && BrowserWindow.getAllWindows().length === 0) {
+      void lifecycle.ensureBackend().then(() => createMainWindow());
     }
   });
 });
@@ -341,38 +396,16 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', (event) => {
-  quitting = true;
-  companion?.stop();
-  companion = undefined;
-  const activeBackend = backend;
-  if (!activeBackend || shutdownCompleted) {
+  const lifecycle = sessionLifecycle;
+  if (!lifecycle || shutdownCompleted) {
     return;
   }
   event.preventDefault();
-  backend = undefined;
-  void activeBackend.stopAndWait().finally(() => {
+  void lifecycle.shutdown().finally(() => {
     shutdownCompleted = true;
     app.exit(0);
   });
 });
-
-function resetAccountScopedRenderer(): void {
-  const windows = BrowserWindow.getAllWindows();
-  if (quitting || windows.length === 0) {
-    return;
-  }
-  resettingRenderer = true;
-  try {
-    for (const win of windows) {
-      win.destroy();
-    }
-    void createMainWindow().catch((error: unknown) => {
-      process.stderr.write(`[nimi-app-session-reset] ${error instanceof Error ? error.message : String(error)}\n`);
-    });
-  } finally {
-    resettingRenderer = false;
-  }
-}
 
 async function createMainWindow(): Promise<void> {
   const renderer = new URL(rendererUrl);

@@ -125,9 +125,18 @@ export interface PetProfileView {
   readonly recentHealthEventAt: string | null;
 }
 
+export interface EinVaultViewerSummary {
+  readonly userId: string;
+  readonly username: string;
+  readonly displayName: string;
+  readonly role: 'admin' | 'member' | 'caretaker';
+}
+
 export interface EinVaultLiveSnapshot {
   readonly asOf: string;
   readonly initialized: boolean;
+  readonly authenticated: boolean;
+  readonly viewer: EinVaultViewerSummary | null;
   readonly userCount: number;
   readonly petCount: number;
   readonly activePetCount: number;
@@ -167,6 +176,26 @@ export async function fetchLivePetSnapshot(
     headers: { Accept: 'application/json' },
     credentials: 'same-origin',
   });
+  if (resp.status === 401) {
+    const body = (await resp.json().catch(() => ({}))) as { initialized?: boolean };
+    return {
+      asOf: new Date().toISOString(),
+      initialized: Boolean(body.initialized),
+      authenticated: false,
+      viewer: null,
+      userCount: 0,
+      petCount: 0,
+      activePetCount: 0,
+      pets: [],
+      healthEvents: [],
+      medications: [],
+      weights: [],
+      reminders: [],
+      dailyLogs: [],
+      journalEntries: [],
+      notes: [],
+    };
+  }
   if (!resp.ok) {
     const errBody = (await resp.json().catch(() => ({}))) as { error?: string };
     throw new Error(
@@ -283,10 +312,11 @@ export function buildPetCareCopilotMessages(options: {
     'You are the EinVault Pet Care Copilot.',
     `Snapshot timestamp: ${snapshot.asOf}.`,
     'You summarize, organize, and help prepare care checklists strictly from the user\'s live local EinVault SQLite pet records below.',
-    'STRICT SAFETY & ACCURACY RULES:',
+    'STRICT SAFETY, OWNERSHIP & ACCURACY RULES:',
     '1. Ground every fact strictly in the records provided below. Never invent vaccinations, diagnoses, medications, dosages, or dates.',
     '2. Clearly note that this summary is informational only and does NOT constitute veterinary diagnosis, prescription, or medical advice. Direct clinical questions or urgent symptoms to a licensed veterinarian.',
     '3. Flag overdue reminders or missing records clearly so the caregiver can review them with their vet.',
+    '4. Your output is a read-only preview draft only — never claim that a care record has been saved or modified in EinVault.',
     '',
     'Tracked Companions:',
     petLines.length > 0 ? petLines.join('\n') : '- (No pets recorded yet in EinVault)',
@@ -332,6 +362,24 @@ export async function runPetCareCopilotStream(options: {
     options?: NimiRequireRuntimeOptions,
   ) => Promise<NimiRequireRuntimeResult>;
 }): Promise<PetCareCopilotRunResult> {
+  if (!options.snapshot.authenticated) {
+    return {
+      status: 'failed',
+      message: 'Sign in to EinVault before generating a Pet Care Copilot summary.',
+      text: '',
+    };
+  }
+  if (
+    options.selectedPetId &&
+    !options.snapshot.pets.some((pet) => pet.id === options.selectedPetId)
+  ) {
+    return {
+      status: 'failed',
+      message: 'Selected pet is not available in the active EinVault account scope.',
+      text: '',
+    };
+  }
+
   const requireFn = options.requireRuntimeFn ?? requireNimiRuntime;
   const runtimeResult = await requireFn({
     feature: 'Pet Care Copilot',

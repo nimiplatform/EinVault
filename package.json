@@ -30,7 +30,7 @@
     "build:overlay": "node scripts/nimi-build-overlay.mjs",
     "build": "node scripts/nimi-build-server.mjs && node scripts/nimi-build-overlay.mjs",
     "build:electron": "node node_modules/typescript/bin/tsc -p tsconfig.electron.json && node scripts/nimi-bundle-electron-preload.mjs",
-    "build:electron:production": "node scripts/nimi-clean-electron-production.mjs && node scripts/nimi-build-server.mjs && node scripts/nimi-build-overlay.mjs && node node_modules/typescript/bin/tsc -p tsconfig.electron.json && node scripts/nimi-bundle-electron-preload.mjs && node scripts/nimi-package-electron-production.mjs",
+    "build:electron:production": "node scripts/nimi-clean-electron-production.mjs && node scripts/nimi-build-server.mjs && node scripts/nimi-build-overlay.mjs --production && node node_modules/typescript/bin/tsc -p tsconfig.electron.json && node scripts/nimi-bundle-electron-preload.mjs && node scripts/nimi-package-electron-production.mjs",
     "typecheck": "node node_modules/typescript/bin/tsc -p tsconfig.electron.json --noEmit && node node_modules/typescript/bin/tsc -p tsconfig.nimi.json --noEmit",
     "preview": "vite preview",
     "svelte:check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
@@ -73,9 +73,9 @@
     "sharp": "^0.35.1",
     "tailwind-merge": "^3.5.0",
     "zod": "^4.4.3",
-    "@nimiplatform/sdk": "^0.26.0",
-    "@nimiplatform/app-shell": "^0.26.0",
-    "@nimiplatform/kit": "^0.26.0"
+    "@nimiplatform/sdk": "^0.27.0",
+    "@nimiplatform/app-shell": "^0.27.0",
+    "@nimiplatform/kit": "^0.27.0"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",
@@ -93,7 +93,7 @@
     "@types/smtp-server": "^3.5.13",
     "@typescript-eslint/parser": "^8.57.2",
     "drizzle-kit": "^0.31.10",
-    "electron": "45.7.0",
+    "electron": "45.8.2",
     "esbuild": "^0.28.2",
     "eslint": "^10.1.0",
     "eslint-config-prettier": "^10.1.8",
@@ -114,8 +114,8 @@
     "vite": "^8.4.2",
     "vitest": "^5.0.0",
     "yaml": "^2.9.1",
-    "@nimiplatform/app-tools": "^0.17.0",
-    "@nimiplatform/nimi-coding": "0.7.1"
+    "@nimiplatform/app-tools": "^0.18.0",
+    "@nimiplatform/nimi-coding": "^0.7.1"
   },
   "overrides": {
     "deepmerge-ts": "^8.0.1",
