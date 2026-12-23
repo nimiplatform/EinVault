@@ -981,8 +981,8 @@ describe('Pet Care Copilot & overlay injection helpers', () => {
           vetName: 'Dr. Bacchus',
           vetPhone: '555-0100',
           vetClinic: 'Animal Treasure',
-          emergencyContactName: null,
-          emergencyContactPhone: null,
+          emergencyContactName: 'Morgan Example',
+          emergencyContactPhone: '555-0198',
           isActive: true,
           archivedAt: null,
           latestWeight: { weight: 28.4, unit: 'lbs', recordedAt: '2026-04-12T00:00:00.000Z' },
@@ -1052,6 +1052,9 @@ describe('Pet Care Copilot & overlay injection helpers', () => {
     });
     expect(messages[0]?.text).toContain('Ein (dog, Corgi)');
     expect(messages[0]?.text).toContain('Rabies Booster');
+    for (const contact of ['Dr. Bacchus', 'Animal Treasure', '555-0100', 'Morgan Example', '555-0198']) {
+      expect(messages[0]?.text).not.toContain(contact);
+    }
     expect(messages[0]?.text).not.toContain('Julia (cat');
     expect(messages[0]?.text).toContain('NOT constitute veterinary diagnosis');
 

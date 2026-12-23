@@ -193,9 +193,11 @@ describe('Copilot drawer ownership, pet switching, and read-only preview control
     expect(controller.getState().viewerUserId).toBe('user-bob');
     expect(controller.getState().prompt).toBe('');
     expect(controller.getState().outputText).toBe('');
-    expect(controller.getState().selectedPetId).toBe('');
+    expect(controller.getState().selectedPetId).toBeNull();
+    expect(controller.beginRun(bobSnap)).toBeNull();
 
     // Revocation / sign-out clears private prompt and AI preview output
+    controller.selectPet('');
     controller.setPrompt('Bob draft prompt');
     const bobRun = controller.beginRun(bobSnap)!;
     controller.acceptDelta(bobRun, 'Bob preview');

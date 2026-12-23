@@ -1,4 +1,4 @@
-import type { EinVaultLiveSnapshot } from './pet-care-copilot.js';
+import type { EinVaultLiveSnapshot, EinVaultViewerSummary } from './pet-care-copilot.js';
 import type { NimiLifecycleAction } from './shell-lifecycle.js';
 
 const RESERVED_TOP_LEVEL_SEGMENTS = new Set([
@@ -50,7 +50,11 @@ export interface CopilotOutputBinding {
 export interface CopilotDrawerState {
   readonly authenticated: boolean;
   readonly viewerUserId: string | null;
-  readonly selectedPetId: string;
+  readonly viewerRole: EinVaultViewerSummary['role'] | null;
+  readonly routePetId: string | null;
+  readonly activePetIds: readonly string[];
+  /** Empty string means all active pets. Null requires an explicit new selection. */
+  readonly selectedPetId: string | null;
   readonly prompt: string;
   readonly outputText: string;
   readonly outputBoundScope: CopilotOutputBinding | null;
@@ -106,15 +110,19 @@ export interface CopilotDrawerController {
  */
 export function createCopilotDrawerController(): CopilotDrawerController {
   let runSeq = 0;
-  let state: CopilotDrawerState = Object.freeze({
+  const initialState: CopilotDrawerState = Object.freeze({
     authenticated: false,
     viewerUserId: null,
-    selectedPetId: '',
+    viewerRole: null,
+    routePetId: null,
+    activePetIds: [],
+    selectedPetId: null,
     prompt: '',
     outputText: '',
     outputBoundScope: null,
     activeRunId: null,
   });
+  let state = initialState;
 
   const setState = (next: CopilotDrawerState): CopilotDrawerState => {
     state = Object.freeze(next);
@@ -135,40 +143,38 @@ export function createCopilotDrawerController(): CopilotDrawerController {
     },
 
     applySnapshot(snapshot, currentPathname) {
-      const nextViewerId = snapshot.authenticated ? (snapshot.viewer?.userId ?? null) : null;
-      const accountChanged =
-        !snapshot.authenticated ||
-        (state.viewerUserId !== null && state.viewerUserId !== nextViewerId);
-
-      if (!snapshot.authenticated) {
-        const hadRun = state.activeRunId !== null;
-        runSeq += 1;
-        setState({
-          authenticated: false,
-          viewerUserId: null,
-          selectedPetId: '',
-          prompt: '',
-          outputText: '',
-          outputBoundScope: null,
-          activeRunId: null,
-        });
+      if (!snapshot.authenticated || !snapshot.viewer) {
         return {
           accountChanged: true,
-          petChanged: state.selectedPetId !== '',
-          abortedRun: hadRun,
-          state,
+          petChanged: state.selectedPetId !== null,
+          abortedRun: state.activeRunId !== null,
+          state: setState(initialState),
         };
       }
 
-      const activePets = snapshot.pets.filter((p) => p.isActive);
-      const activeIds = new Set(activePets.map((p) => p.id));
-      const routePetId = currentPathname ? extractRouteCompanionId(currentPathname) : null;
+      const { userId: nextViewerId, role } = snapshot.viewer;
+      const accountChanged =
+        state.authenticated && (state.viewerUserId !== nextViewerId || state.viewerRole !== role);
+      const activeIds = new Set(snapshot.pets.filter((p) => p.isActive).map((p) => p.id));
+      const routePetId = currentPathname === undefined
+        ? state.routePetId
+        : extractRouteCompanionId(currentPathname);
 
-      let nextSelectedPetId = accountChanged ? '' : state.selectedPetId;
-      if (routePetId && activeIds.has(routePetId)) {
-        nextSelectedPetId = routePetId;
-      } else if (nextSelectedPetId && !activeIds.has(nextSelectedPetId)) {
-        nextSelectedPetId = '';
+      let nextSelectedPetId = state.selectedPetId;
+      if (accountChanged || activeIds.size === 0) {
+        nextSelectedPetId = null;
+      } else if (!state.authenticated || (routePetId && routePetId !== state.routePetId)) {
+        // A route seeds a new view, never a refresh of a manually selected scope.
+        nextSelectedPetId = routePetId ?? '';
+      } else if (
+        nextSelectedPetId === '' &&
+        (state.activePetIds.length !== activeIds.size ||
+          state.activePetIds.some((id) => !activeIds.has(id)))
+      ) {
+        nextSelectedPetId = null;
+      }
+      if (nextSelectedPetId && !activeIds.has(nextSelectedPetId)) {
+        nextSelectedPetId = null;
       }
 
       const petChanged = nextSelectedPetId !== state.selectedPetId;
@@ -187,6 +193,9 @@ export function createCopilotDrawerController(): CopilotDrawerController {
       setState({
         authenticated: true,
         viewerUserId: nextViewerId,
+        viewerRole: role,
+        routePetId,
+        activePetIds: [...activeIds],
         selectedPetId: nextSelectedPetId,
         prompt: accountChanged ? '' : state.prompt,
         outputText: mustInvalidateOutput ? '' : state.outputText,
@@ -217,14 +226,15 @@ export function createCopilotDrawerController(): CopilotDrawerController {
     },
 
     beginRun(snapshot) {
-      if (!snapshot.authenticated) {
+      if (!state.authenticated || !snapshot.authenticated || state.selectedPetId === null) {
         return null;
       }
       const viewerId = snapshot.viewer?.userId ?? null;
-      if (state.viewerUserId !== viewerId) {
+      if (state.viewerUserId !== viewerId || state.viewerRole !== snapshot.viewer?.role) {
         return null;
       }
-      if (state.selectedPetId && !snapshot.pets.some((p) => p.id === state.selectedPetId)) {
+      const { selectedPetId } = state;
+      if (!snapshot.pets.some((p) => p.isActive && (!selectedPetId || p.id === selectedPetId))) {
         return null;
       }
       const runId = ++runSeq;
@@ -284,6 +294,7 @@ export function createCopilotDrawerController(): CopilotDrawerController {
       if (action === 'clearPrivateState') {
         setState({
           ...state,
+          selectedPetId: null,
           prompt: '',
           outputText: '',
           outputBoundScope: null,

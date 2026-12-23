@@ -17,10 +17,10 @@ EinVault is a private, local-first desktop app powered by upstream EinVault (`v1
 
 ## Data and privacy
 
-- All EinVault data stays locally inside your Nimi-managed Electron `userData` directory under `einvault-data/`:
+- EinVault stores records in `einvault-data/` in your Nimi desktop profile. Notes marked for sharing are visible to assigned caretakers. If you configure email or push notifications, the notification service receives the alerts you enable.
   - `einvault-data/einvault.db` (plus SQLite WAL files): companions, local user accounts/sessions, health events, medications, weights, reminders, supplies, notes, journals, and daily logs.
   - `einvault-data/uploads/` and `einvault-data/documents/`: uploaded pet avatars, journal/note media, and veterinary documents.
-- No telemetry or external cloud sync is enabled by default. Pet records are sent to your selected Nimi AI model only when you explicitly run a prompt inside **Pet Care Copilot**.
+- No telemetry or external cloud sync is enabled by default. When you click **Generate**, your selected model receives your prompt and care records for the selected pet or all active pets. This includes free-text notes. Check them for personal details before using a cloud model. The app omits the dedicated vet and emergency contact fields.
 
 ## Limitations and disclaimer
 

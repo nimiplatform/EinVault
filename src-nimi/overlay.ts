@@ -102,7 +102,7 @@ function mountPetCareCopilotDrawer(shell: NimiShellElement | null): void {
     {
       label: 'Sitter handoff brief',
       prompt:
-        'Draft a clear pet sitter handoff checklist with feeding schedule, walk/activity routine, active medications, upcoming reminders, and vet/emergency contacts.',
+        'Draft a sitter checklist using only recorded feeding and activity routines, active medications, and upcoming reminders. Leave contact details out and remind me to add them privately.',
     },
   ];
 
@@ -138,7 +138,7 @@ function mountPetCareCopilotDrawer(shell: NimiShellElement | null): void {
   const disclaimer = createElement(
     'p',
     'ev-nimi-disclaimer',
-    'Informational preview only — not veterinary diagnosis or medical advice, and AI output is never automatically saved to EinVault care records. Always review and enter confirmed records directly in EinVault, and consult a licensed veterinarian for clinical decisions.',
+    'Generate sends the selected pets’ records and notes to your chosen model. Check notes for personal details first. AI suggestions are not veterinary advice and are never saved automatically. Review them and consult a veterinarian for clinical decisions.',
   );
 
   const noticeBox = createElement('div', 'ev-nimi-notice');
@@ -154,6 +154,7 @@ function mountPetCareCopilotDrawer(shell: NimiShellElement | null): void {
   document.body.appendChild(root);
 
   let activeAbort: AbortController | null = null;
+  let snapshotRequest = 0;
 
   const syncThemeClass = (): void => {
     panel.classList.toggle('ev-nimi-dark', isEinVaultDarkTheme());
@@ -183,7 +184,10 @@ function mountPetCareCopilotDrawer(shell: NimiShellElement | null): void {
       outputBox.hidden = true;
       outputBox.textContent = '';
     }
-    runBtn.disabled = !state.authenticated || activeAbort !== null;
+    if (state.authenticated && state.selectedPetId === null) {
+      petSelect.selectedIndex = -1;
+    }
+    runBtn.disabled = state.selectedPetId === null || activeAbort !== null || refreshBtn.disabled;
   };
 
   const abortActiveRun = (): void => {
@@ -199,7 +203,8 @@ function mountPetCareCopilotDrawer(shell: NimiShellElement | null): void {
     summaryBox.replaceChildren();
     petSelect.replaceChildren();
 
-    if (!snapshot.authenticated) {
+    const state = controller.getState();
+    if (!state.authenticated) {
       const signedOutOpt = createElement('option', undefined, 'Sign in to EinVault');
       signedOutOpt.value = '';
       petSelect.append(signedOutOpt);
@@ -214,11 +219,10 @@ function mountPetCareCopilotDrawer(shell: NimiShellElement | null): void {
             : 'Complete EinVault first-time setup and sign in to view and summarize local SQLite pet records.',
         ),
       );
-      syncDomFromControllerState();
       return;
     }
 
-    petSelect.disabled = false;
+    petSelect.disabled = state.activePetIds.length === 0;
     const activeMeds = snapshot.medications.filter((m) => m.isActive).length;
     const overdueCount = snapshot.reminders.filter((r) => r.isOverdue).length;
     const viewerLabel = snapshot.viewer
@@ -242,8 +246,7 @@ function mountPetCareCopilotDrawer(shell: NimiShellElement | null): void {
       petSelect.append(opt);
     }
 
-    const state = controller.getState();
-    petSelect.value = state.selectedPetId;
+    if (state.selectedPetId !== null) petSelect.value = state.selectedPetId;
 
     if (activePets.length > 0) {
       const tags = createElement('div', 'ev-nimi-summary-tags');
@@ -269,26 +272,36 @@ function mountPetCareCopilotDrawer(shell: NimiShellElement | null): void {
         ),
       );
     }
-    syncDomFromControllerState();
   };
 
   const loadSnapshot = async (): Promise<EinVaultLiveSnapshot | null> => {
+    const request = ++snapshotRequest;
+    refreshBtn.disabled = true;
+    runBtn.disabled = true;
     summaryBox.textContent = 'Reading live pet records from EinVault SQLite...';
     try {
       const snapshot = await fetchLivePetSnapshot();
+      if (request !== snapshotRequest) return null;
       const applied = controller.applySnapshot(snapshot, window.location.pathname);
-      if (applied.abortedRun) {
+      if (applied.accountChanged || applied.petChanged) {
         abortActiveRun();
-      }
-      if (applied.accountChanged) {
         setNotice(null);
+      }
+      if (applied.state.activePetIds.length && applied.state.selectedPetId === null && noticeBox.hidden) {
+        setNotice('Check the updated records and choose a pet or all active pets before generating.');
       }
       renderSummary(snapshot);
       return snapshot;
     } catch (error) {
+      if (request !== snapshotRequest) return null;
       summaryBox.textContent =
         error instanceof Error ? error.message : 'Unable to read live EinVault SQLite database.';
       return null;
+    } finally {
+      if (request === snapshotRequest) {
+        refreshBtn.disabled = false;
+        syncDomFromControllerState();
+      }
     }
   };
 
@@ -296,7 +309,8 @@ function mountPetCareCopilotDrawer(shell: NimiShellElement | null): void {
     bindNimiShellLifecycle(shell, {
       onTransition: (transition) => {
         const applied = controller.applyShellLifecycleAction(transition.action);
-        if (applied.abortedRun) {
+        const interrupted = transition.action !== 'keep' && activeAbort !== null;
+        if (interrupted) {
           abortActiveRun();
         }
         if (applied.clearedPrivateState) {
@@ -308,7 +322,7 @@ function mountPetCareCopilotDrawer(shell: NimiShellElement | null): void {
               'Nimi session access was revoked or paused. Unsaved AI preview output was cleared; your local EinVault SQLite records stay untouched.',
             );
           }
-        } else if (applied.abortedRun && !backdrop.hidden) {
+        } else if (interrupted && !backdrop.hidden) {
           setNotice(
             'Nimi connection interrupted. Your prompt draft is preserved; reconnect in Nimi Center to retry.',
           );
@@ -324,10 +338,8 @@ function mountPetCareCopilotDrawer(shell: NimiShellElement | null): void {
 
   petSelect.addEventListener('change', () => {
     const result = controller.selectPet(petSelect.value);
-    if (result.abortedRun) {
-      abortActiveRun();
-    }
     if (result.changed) {
+      abortActiveRun();
       setNotice(null);
       outputBox.hidden = true;
       outputBox.textContent = '';
@@ -344,6 +356,7 @@ function mountPetCareCopilotDrawer(shell: NimiShellElement | null): void {
   };
 
   const closeModal = (): void => {
+    snapshotRequest += 1;
     abortActiveRun();
     backdrop.hidden = true;
     syncDomFromControllerState();
@@ -372,39 +385,39 @@ function mountPetCareCopilotDrawer(shell: NimiShellElement | null): void {
 
   cancelBtn.addEventListener('click', () => {
     abortActiveRun();
+    setNotice('Generation stopped. No EinVault care records were modified.');
     syncDomFromControllerState();
   });
 
   runBtn.addEventListener('click', async () => {
     if (activeAbort) return;
     setNotice(null);
-    const snapshot = await loadSnapshot();
-    if (!snapshot) {
-      setNotice('Could not read live EinVault SQLite records.', true);
-      return;
-    }
-    if (!snapshot.authenticated) {
-      setNotice('Sign in to EinVault before generating a Pet Care Copilot summary.', true);
-      return;
-    }
-
-    controller.setPrompt(promptInput.value);
-    const runToken = controller.beginRun(snapshot);
-    if (!runToken) {
-      setNotice('Selected pet is not available in the active EinVault account scope.', true);
-      return;
-    }
-
+    // Cover the records refresh as well as the stream with the same cancellation.
     const abortController = new AbortController();
     activeAbort = abortController;
-    runBtn.disabled = true;
     cancelBtn.hidden = false;
+    const { prompt } = controller.getState();
+    const snapshot = await loadSnapshot();
+    if (abortController.signal.aborted) return;
+    const runToken = snapshot && controller.beginRun(snapshot);
+    if (!snapshot || !runToken) {
+      abortActiveRun();
+      syncDomFromControllerState();
+      setNotice(
+        snapshot
+          ? 'Choose an available pet before generating.'
+          : 'Could not read live EinVault SQLite records.',
+        true,
+      );
+      return;
+    }
+
     outputBox.hidden = false;
     outputBox.textContent = 'Drafting read-only pet care preview via Nimi Runtime...';
 
     try {
       const result = await runPetCareCopilotStream({
-        prompt: controller.getState().prompt,
+        prompt,
         snapshot,
         selectedPetId: runToken.petId || undefined,
         signal: abortController.signal,
@@ -416,38 +429,38 @@ function mountPetCareCopilotDrawer(shell: NimiShellElement | null): void {
         },
       });
 
+      if (abortController.signal.aborted) return;
       if (result.status === 'completed') {
         if (controller.completeRun(runToken, result.text)) {
           outputBox.hidden = false;
           outputBox.textContent = result.text;
         }
       } else if (result.status === 'connection-required') {
-        controller.endRun(runToken);
         outputBox.hidden = true;
         outputBox.textContent = '';
         setNotice(
           'Connect to Nimi Center and configure the Pet Care Copilot model slot to generate summaries. Your local EinVault SQLite data stays untouched.',
         );
       } else if (result.status === 'canceled') {
-        controller.endRun(runToken);
         if (!controller.getState().outputText) {
           outputBox.hidden = true;
           outputBox.textContent = '';
         }
         setNotice('Generation stopped. No EinVault care records were modified.');
       } else {
-        controller.endRun(runToken);
         setNotice(result.message, true);
       }
     } catch (error) {
-      controller.endRun(runToken);
-      setNotice(error instanceof Error ? error.message : 'Pet Care Copilot failed.', true);
+      if (!abortController.signal.aborted) {
+        setNotice(error instanceof Error ? error.message : 'Pet Care Copilot failed.', true);
+      }
     } finally {
+      controller.endRun(runToken);
       if (activeAbort === abortController) {
         activeAbort = null;
+        cancelBtn.hidden = true;
+        syncDomFromControllerState();
       }
-      cancelBtn.hidden = true;
-      syncDomFromControllerState();
     }
   });
 }

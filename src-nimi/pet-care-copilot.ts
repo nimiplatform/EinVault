@@ -229,15 +229,9 @@ export function buildPetCareCopilotMessages(options: {
       pet.latestWeight
         ? `latest weight: ${pet.latestWeight.weight} ${pet.latestWeight.unit} on ${fmtDate(pet.latestWeight.recordedAt)}`
         : null,
-      pet.vetName || pet.vetClinic
-        ? `vet: ${[pet.vetName, pet.vetClinic, pet.vetPhone].filter(Boolean).join(' · ')}`
-        : null,
       pet.feedingSchedule ? `feeding: ${pet.feedingSchedule}` : null,
       pet.walkSchedule ? `activity: ${pet.walkSchedule}` : null,
       pet.medicationSchedule ? `med notes: ${pet.medicationSchedule}` : null,
-      pet.emergencyContactName
-        ? `emergency contact: ${pet.emergencyContactName}${pet.emergencyContactPhone ? ` (${pet.emergencyContactPhone})` : ''}`
-        : null,
     ].filter(Boolean);
     return `- ${parts.join(' | ')}`;
   });
@@ -249,7 +243,6 @@ export function buildPetCareCopilotMessages(options: {
       const extra = [
         e.severity ? `severity: ${e.severity}` : null,
         e.resolvedAt ? `resolved: ${fmtDate(e.resolvedAt)}` : null,
-        e.vetClinic || e.vetName ? [e.vetName, e.vetClinic].filter(Boolean).join(' @ ') : null,
         e.notes ? `notes: ${e.notes}` : null,
       ].filter(Boolean);
       return `- [${fmtDate(e.occurredAt)}] ${e.companionName} · ${e.type}: ${e.title}${extra.length ? ` (${extra.join('; ')})` : ''}`;
