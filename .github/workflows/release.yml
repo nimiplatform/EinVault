@@ -211,7 +211,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     needs: lint
-    if: github.ref_type == 'tag'
+    if: github.repository != 'nimiplatform/EinVault' && github.ref_type == 'tag'
     permissions:
       contents: read
       packages: write
