@@ -1,11 +1,7 @@
-allowBuilds:
-  better-sqlite3: true
-  electron: true
-  esbuild: true
-  protobufjs: true
-  sharp: true
-onlyBuiltDependencies:
+ignoredBuiltDependencies:
+  # better-sqlite3 13 ships Node-API binaries for both desktop targets.
   - better-sqlite3
+onlyBuiltDependencies:
   - electron
   - esbuild
   - protobufjs

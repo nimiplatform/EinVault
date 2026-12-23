@@ -41,7 +41,7 @@
     "db:studio": "drizzle-kit studio",
     "test:unit": "svelte-kit sync && vitest run",
     "test:e2e": "playwright test",
-    "test:app": "vitest run --config vitest.nimi.config.ts",
+    "test:app": "pnpm run build:server && pnpm test",
     "test": "vitest run --config vitest.nimi.config.ts",
     "check": "nimi-app check",
     "sync": "nimi-app sync",
